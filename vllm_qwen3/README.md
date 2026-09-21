@@ -78,7 +78,7 @@ one, the model is re-downloaded each start.
 | `QUANTIZATION` | – (bf16) | e.g. `fp8` for ~48GB-class GPUs |
 | `KV_CACHE_DTYPE` | – | e.g. `fp8` (pair with `QUANTIZATION=fp8`) |
 | `TENSOR_PARALLEL_SIZE` | `1` | GPU shard count for multi-GPU pods |
-| `VLLM_API_KEY` | – | bearer key required by clients — **set this**, see below |
+| `VLLM_API_KEY` | – | bearer key required by clients — **you must set this yourself**, see below |
 | `HF_TOKEN` | – | bearer token for gated Hugging Face repos |
 | `VLLM_EXTRA_ARGS` | – | extra args appended at runtime, no rebuild needed |
 | `SKIP_TOOL_CALLING` | `0` | `1` → drop the tool-calling/reasoning flags (should not normally be needed) |
@@ -87,6 +87,15 @@ one, the model is re-downloaded each start.
 endpoint is reachable over the public proxy URL, so this is the only thing
 stopping a stranger from using your GPU or seeing your prompts. The
 entrypoint prints a loud warning on boot if it's unset.
+
+**This value is chosen by you, not issued by RunPod, vLLM, or Hugging
+Face.** There is no external account or dashboard to fetch it from — pick
+any string (e.g. `openssl rand -hex 32`). On RunPod it is set once, in the
+**Template's** environment variables (see [Create a
+template](#create-a-template) below), not per-pod. You then export the
+same value locally so OpenCode can send it (see [Configure
+OpenCode](#configure-opencode-local-machine)). The two values just need to
+match; nothing generates or validates it for you.
 
 ## Deploy on RunPod
 
@@ -107,27 +116,54 @@ pushes `ghcr.io/speedcy/vllm-qwen3:latest` automatically on any change under
 
 ### Create a template
 
-Console → **Templates → New Template**:
+A RunPod **Template** is a reusable pod blueprint — image, disk size,
+exposed ports, and environment variables — saved once so any pod you deploy
+from it inherits that configuration. It does not run anything by itself;
+it's config storage. Env vars set here become the container's environment
+on every pod started from the template (RunPod also lets you override or
+add env vars at pod-deploy time, but the simplest flow is to set them once
+in the template).
 
-| Field | Value |
-|-------|-------|
-| Container Image | `ghcr.io/speedcy/vllm-qwen3:latest` |
-| Container Disk | `80 GB`+ (image ~15GB + model weights, ~55GB BF16 / ~30GB FP8) |
-| Expose HTTP Ports | `8000` |
-| Docker Command | *leave empty* — uses the image `ENTRYPOINT` |
+**`VLLM_API_KEY` is one of those env vars, and RunPod will not fill it in
+for you** — the Environment Variables list in the template form is just
+key/value text fields; it has no key-generation or secrets feature. You
+must type in the string you [chose above](#runtime-env-vars) yourself, the
+same way you'd fill in `QUANTIZATION` or any other var.
+
+Console → **Templates → New Template**. Fields as they appear in the
+RunPod form, top to bottom:
+
+| Field | Value | Notes |
+|-------|-------|-------|
+| Template name | e.g. `qwen3.8-vllm` | any identifier you'll recognize later; if you keep several versions, put the vLLM/model version in the name |
+| Template type | **Pod** | this image runs as a long-lived Pod, not a Serverless endpoint — don't pick the Serverless type |
+| Compute type | **GPU** | this image needs an NVIDIA GPU; there's no CPU-only path |
+| Public template | **off** (leave unchecked) | this template will carry your `VLLM_API_KEY` as a plain-text env var — a public template exposes that value's *name* and any *other* vars you filled in to anyone browsing public templates. Keep it private unless you strip secrets out first |
+| Container Image | `ghcr.io/speedcy/vllm-qwen3:latest` | the console warns against `:latest` for production — for anything you'll rely on, pin the immutable tag instead: `ghcr.io/speedcy/vllm-qwen3:<git-sha>` (each push to `main` publishes both, see `.github/workflows/push_vllm_qwen3.yml`) so a later push can't silently change what's already deployed |
+| Container disk | **`80`+ GB** for BF16 (image ~15GB + ~55GB weights); **`50`+ GB** if you'll always run `QUANTIZATION=fp8` (~30GB weights) | temporary — wiped whenever the pod stops; this is *not* where you'd cache the model across restarts |
+| Persistent storage | optional, e.g. `60` GB, only if you want the downloaded model to survive a pod stop/restart | leave at `0` if you're fine re-downloading tens of GB from Hugging Face on every start |
+| Persistent storage mount path | change the default `/workspace` to **`/root/.cache/huggingface`** | vLLM's `huggingface_hub` downloader caches under `/root/.cache/huggingface` (same path as `docker-compose.yml`'s volume) — if you leave the mount at `/workspace` instead, persistent storage buys you nothing, the model still re-downloads every start |
+| Expose ports | `8000` as **HTTP** (not just TCP) | this is what gives you the `https://<podid>-8000.proxy.runpod.net` URL — see the warning below if you get this wrong |
+| Enable UDP port support | **off** | the API is plain HTTP/TCP; vLLM has no UDP traffic |
+| Docker Command | *leave empty* | uses the image's baked-in `ENTRYPOINT` (`entrypoint.sh`) |
 
 Environment variables:
 
 | var | value | why |
 |---|---|---|
-| `VLLM_API_KEY` | *your choice* | required — see above |
+| `VLLM_API_KEY` | *your choice, typed in by you* | required — see above, RunPod does not generate this |
 | `QUANTIZATION` | `fp8` (only if on a ~48GB-class GPU) | fits weights in less VRAM |
 | `KV_CACHE_DTYPE` | `fp8` (pair with the above) | frees more VRAM for KV cache |
 | `HF_TOKEN` | *only if the repo is gated* | |
 
-If `8000` isn't listed in **Expose HTTP Ports**, RunPod never opens an HTTP
+If `8000` isn't exposed as an **HTTP** port, RunPod never opens an HTTP
 proxy for it and the "Connect" panel will show the service stuck on
 "Initializing" even though it's running fine inside the container.
+
+Every pod you deploy from this template gets the same `VLLM_API_KEY` — if
+you ever want to rotate it, edit the template's env var (or override it per
+pod at deploy time) and restart/redeploy the pod, then update your local
+`export VLLM_API_KEY=...` to match.
 
 ### Deploy a pod
 

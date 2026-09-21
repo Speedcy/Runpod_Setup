@@ -1,4 +1,4 @@
-Je veux mettre en place une architecture de coding agent dans laquelle :
+Je veux créer un nouveau dossier pour monter une nouvelle image Docker pour mettre en place une architecture de coding agent dans laquelle :
 
 * OpenCode tourne LOCALLEMENT sur mon ordinateur Ubuntu.
 * Mon repository et tous mes fichiers de code restent LOCALLEMENT sur mon ordinateur.
@@ -10,50 +10,20 @@ Je veux mettre en place une architecture de coding agent dans laquelle :
 * OpenCode doit utiliser cette API comme provider distant.
 * Le tool calling doit fonctionner correctement.
 * Le serveur distant ne doit jamais avoir besoin d'accéder au filesystem de mon ordinateur.
-
-Architecture cible :
-
-```
-                     INTERNET
-                        │
-                        │ OpenAI-compatible API
-                        ▼
-```
-
-┌───────────────────────────────────────────────┐
-│                 RUNPOD POD                    │
-│                                               │
-│             RTX 5090 32 GB                    │
-│                    │                          │
-│                  Docker                       │
-│                    │                          │
-│                   vLLM                        │
-│                    │                          │
-│               Qwen3.8-27B                     │
-│                                               │
-└────────────────────▲──────────────────────────┘
-│
-│ HTTPS
-│
-┌────────────────────┴──────────────────────────┐
-│                 MON PC                        │
-│                                               │
-│                 OpenCode                      │
-│                    │                          │
-│        ┌───────────┼────────────┐             │
-│        ▼           ▼            ▼             │
-│    filesystem     git        terminal        │
-│        │           │            │             │
-│        └───────────┴────────────┘             │
-│                                               │
-│          repository LOCAL uniquement          │
-└───────────────────────────────────────────────┘
+* Configuration tool calling avec vLLM:
+    - Reasoning Parser       = qwen3
+    - Auto Tool Choice       = ON
+    - Tool Call Parser       = qwen3_coder
 
 IMPORTANT :
 Le serveur RunPod ne doit PAS monter mon repository.
 Il ne doit PAS avoir accès à mon filesystem local.
 Il ne doit PAS exécuter les tools d'OpenCode.
 Il sert uniquement à faire tourner le modèle et à répondre aux requêtes LLM.
+
+Pour savoir quelle implémentation tu peux te référer à cette page https://www.runpod.io/qwen3-8-27b
+
+
 
 ==================================================
 ÉTAPE 1 — AUDIT ET DOCUMENTATION

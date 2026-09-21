@@ -26,4 +26,6 @@ https://civitai.com/models/1098033/realism-lora-by-stable-yogi-pony
 
 mettre à jour la config ~/.config/opencode/opencode.json avec la bonne url associée au pod id 
 
+Comprendre pourquoi les vraiables env dans la confif ne fonctionnent pas
+
 
