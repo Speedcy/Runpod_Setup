@@ -1,0 +1,12 @@
+#!/bin/bash
+
+read -p "RUNPOD_POD_ID: " RUNPOD_POD_ID
+
+if [ -z "$RUNPOD_POD_ID" ]; then
+    echo "Erreur : RUNPOD_POD_ID ne peut pas être vide."
+    exit 1
+fi
+
+export RUNPOD_POD_ID
+
+opencode

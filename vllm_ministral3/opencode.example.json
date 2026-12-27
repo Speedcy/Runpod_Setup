@@ -1,0 +1,19 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "runpod-ministral3": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "RunPod Ministral-3-14B (vLLM)",
+      "options": {
+        "baseURL": "https://<POD_ID>-8000.proxy.runpod.net/v1",
+        "apiKey": "{env:VLLM_API_KEY}"
+      },
+      "models": {
+        "ministral-3-14b": {
+          "name": "Ministral-3-14B (RunPod vLLM)",
+          "limit": { "context": 262144, "output": 32768 }
+        }
+      }
+    }
+  }
+}

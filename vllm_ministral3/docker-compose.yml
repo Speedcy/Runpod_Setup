@@ -1,0 +1,35 @@
+services:
+  vllm-ministral3:
+    build:
+      context: .
+      args:
+        VLLM_IMAGE: vllm/vllm-openai:v0.29.0-cu129
+    image: vllm-ministral3:latest
+    ports:
+      - "8000:8000"   # OpenAI-compatible API
+    environment:
+      MODEL_ID: "mistralai/Ministral-3-14B-Instruct-2512"   # official FP8 checkpoint
+      VLLM_API_KEY: "changeme"
+      GPU_MEMORY_UTILIZATION: "0.90"
+      # MAX_MODEL_LEN: "32768"        # lower this on VRAM-constrained GPUs
+      #                               # (24GB -> 32768, 48GB -> 131072, 80GB -> 262144)
+      # QUANTIZATION: "fp8"           # ONLY for the -BF16 repo; leave unset for the FP8 checkpoint
+      # KV_CACHE_DTYPE: "fp8"         # pair with QUANTIZATION=fp8
+      # TENSOR_PARALLEL_SIZE: "1"
+      # HF_TOKEN: "hf_xxx"            # only needed for gated repos
+      # VLLM_EXTRA_ARGS: "--max-num-seqs 16"
+    volumes:
+      # OPTIONAL: cache the downloaded model weights across restarts. Remove
+      # for a truly stateless container (re-downloads from HF every start).
+      - hf_cache:/root/.cache/huggingface
+    gpus: all
+    # Older Compose without `gpus:` — use this instead:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - { driver: nvidia, count: 1, capabilities: [gpu] }
+    restart: unless-stopped
+
+volumes:
+  hf_cache:
