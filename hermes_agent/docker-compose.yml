@@ -1,0 +1,27 @@
+services:
+  hermes-agent:
+    build:
+      context: .
+    image: hermes-agent:latest
+    container_name: hermes
+    ports:
+      - "8642:8642"   # OpenAI-compatible API / health (only if API_SERVER_ENABLED=true)
+      # - "9119:9119" # legacy dashboard (HERMES_DASHBOARD=1)
+      # - "9120:9120" # webapp (webapp.enabled: true in config.yaml)
+    environment:
+      HERMES_HOME: /workspace/hermes
+      # HERMES_FORCE_INSTALL: "1"        # re-run installer (update) on start
+      # HERMES_INSTALL_ARGS: "--skip-browser --skip-computer-use"
+      # HERMES_DASHBOARD: "1"            # legacy dashboard on :9119
+      # API_SERVER_ENABLED: "true"       # gateway API on :8642
+      # API_SERVER_HOST: "0.0.0.0"
+      # API_SERVER_KEY: "changeme"
+    volumes:
+      # Everything (install + config + data) lives under /workspace/hermes.
+      # Named volume = local persistence; on RunPod mount the network volume
+      # at /workspace instead.
+      - hermes_data:/workspace
+    restart: unless-stopped
+
+volumes:
+  hermes_data:
