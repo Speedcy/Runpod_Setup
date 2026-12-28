@@ -10,8 +10,11 @@
       },
       "models": {
         "ministral-3-14b": {
+          "id": "mistralai/Ministral-3-14B-Instruct-2512",
           "name": "Ministral-3-14B (RunPod vLLM)",
-          "limit": { "context": 262144, "output": 32768 }
+          "limit": { "context": 262144, "output": 32768 },
+          "modalities": { "input": ["text", "image"], "output": ["text"] },
+          "attachment": true
         }
       }
     }

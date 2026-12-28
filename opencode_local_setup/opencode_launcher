@@ -9,4 +9,10 @@ fi
 
 export RUNPOD_POD_ID
 
+# The {env:RUNPOD_POD_ID} placeholder in opencode.jsonc is expanded by the
+# background OpenCode service, NOT by this shell — if a service started before
+# this export is still running, it expands to "" and the URL becomes
+# https://-8000.proxy.runpod.net. Restart the service so it inherits the var.
+opencode service restart
+
 opencode

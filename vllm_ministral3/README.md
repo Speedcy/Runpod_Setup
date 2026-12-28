@@ -266,8 +266,11 @@ happens inside OpenCode, locally.
          },
          "models": {
            "ministral-3-14b": {
+             "id": "mistralai/Ministral-3-14B-Instruct-2512",
              "name": "Ministral-3-14B (RunPod vLLM)",
-             "limit": { "context": 262144, "output": 32768 }
+             "limit": { "context": 262144, "output": 32768 },
+             "modalities": { "input": ["text", "image"], "output": ["text"] },
+             "attachment": true
            }
          }
        }
@@ -275,8 +278,11 @@ happens inside OpenCode, locally.
    }
    ```
 
-   Set `limit.context` to the `MAX_MODEL_LEN` you actually configured on the
-   pod (e.g. `32768` on a 24 GB GPU).
+   `id` must match what vLLM reports as the model name — i.e. the pod's
+   `MODEL_ID` (`mistralai/Ministral-3-14B-Instruct-2512`). Set `limit.context`
+   to the `MAX_MODEL_LEN` you actually configured on the pod (e.g. `16384` on
+   an L4, `131072` on a 48 GB GPU) — claiming more than the server allows
+   makes long conversations fail once they pass the real cap.
 
 2. Export the same key locally that you set on the pod:
    ```bash
