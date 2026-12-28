@@ -81,7 +81,8 @@ docker restart hermes
    `/workspace/hermes/.local/bin/hermes` is missing, it runs the official
    installer (latest stable, browser + computer-use included by default).
    Otherwise the installer is skipped — startup is fast and works offline for
-   the install step.
+   the install step. See [Install progress & logs](#install-progress--logs)
+   for what the log shows during the install.
 3. It prints a reminder to run `hermes setup` if `config.yaml` is missing, then
    runs `hermes "$@"` — by default `hermes gateway run` (`CMD ["gateway", "run"]`).
    A first arg that is an executable on `PATH` (e.g. `bash`, `sleep`) is exec'd
@@ -108,6 +109,7 @@ docker restart hermes
 | `.local/bin/hermes` | CLI launcher (`HOME=/workspace/hermes`) |
 | `config.yaml`, `.env`, `SOUL.md` | Hermes configuration and secrets |
 | `sessions/`, `memories/`, `skills/`, `cron/`, `hooks/`, `logs/` | Hermes state |
+| `logs/install.log` | full output of the start-time installer (append-only) |
 | `home/` | `HOME` for Hermes tool subprocesses (git, gh, ssh, skill CLIs) |
 
 Everything outside `/workspace` (OS packages, `/opt/entrypoint.sh`) is on the
@@ -127,11 +129,49 @@ the container is replaced, and the installer runs again on every start.
 | `HERMES_INSTALL_ARGS` | – | extra args for `install.sh`, e.g. `--skip-browser --skip-computer-use` (faster first start, no browser tools) |
 | `HERMES_SKIP_INSTALL` | `0` | `1` → never run the installer (fails at `exec hermes` if not installed) |
 | `HERMES_NO_PERSIST_WARN` | `0` | `1` → silence the "no volume at /workspace" warning |
+| `HERMES_INSTALL_RETRIES` | `3` | install attempts before giving up (`1` = no retry) |
+| `HERMES_INSTALL_TIMEOUT` | `1800` | timeout per install attempt in seconds (`0` = none) |
+| `HERMES_PROGRESS_INTERVAL` | `30` | heartbeat interval in seconds (`0` = off) |
 
 Hermes' own runtime settings (API keys, `API_SERVER_*`, `HERMES_DASHBOARD`,
 platform tokens, …) work the same as the official image: put them in
 `/workspace/hermes/.env` via `hermes setup`, or pass them as environment
 variables on the pod/template.
+
+## Install progress & logs
+
+RunPod container logs are plain text with no TTY, so an animated progress bar
+cannot be rendered there. Instead the entrypoint prints **one log line per
+progress update** and a periodic heartbeat:
+
+- The official installer is run under a pseudo-terminal (`script(1)`) with
+  `--non-interactive`, `NO_COLOR=1` and `HERMES_INSTALL_VERBOSE=1`. Without a
+  terminal, `install.sh` disables git progress and skips its blob prefetch, so
+  `git checkout v1.1.2` looks frozen during a silent lazy fetch. Under the pty
+  it passes `--progress` to git and prefetches the checkout blobs with progress.
+  `\r` redraws are converted to newlines, so the log shows lines like:
+  ```
+  Receiving objects:  42% (3045/7250), 7.84 MiB | 1.25 MiB/s
+  ```
+  (The official script is still downloaded unmodified from `HERMES_INSTALL_URL`;
+  `--non-interactive` keeps `setup`/`gateway` skipped even with a pty.)
+- A heartbeat line is printed every `HERMES_PROGRESS_INTERVAL` seconds:
+  ```
+  [install] 05m30s elapsed | /workspace/hermes: 148 MB (+12 MB) | clone staging: 140 MB | active: git×1
+  ```
+  It shows elapsed time, disk usage growth and the active tools, so a stalled
+  download is visible even between git progress updates.
+- Everything is also appended to `/workspace/hermes/logs/install.log`. From the
+  web terminal:
+  ```bash
+  tail -f /workspace/hermes/logs/install.log
+  ```
+- Stalled git transfers abort after 60 s below 1 KiB/s
+  (`GIT_HTTP_LOW_SPEED_LIMIT=1000`, `GIT_HTTP_LOW_SPEED_TIME=60`) instead of
+  hanging forever. The installer is retried up to `HERMES_INSTALL_RETRIES`
+  times with a per-attempt `HERMES_INSTALL_TIMEOUT`; leftover
+  `.hermes-clone-*` staging directories from an interrupted attempt are removed
+  before each attempt.
 
 ## Updating Hermes
 
@@ -159,10 +199,35 @@ Console → **Templates → New Template**:
 | Compute type | **CPU** (no GPU needed) |
 | Container Image | `ghcr.io/speedcy/hermes-agent:latest` |
 | Container disk | `20 GB` (image + OS only; Hermes lives on the volume) |
-| Persistent storage | e.g. `20 GB`+ (grows with sessions/skills/tools) |
-| Persistent storage mount path | **`/workspace`** (default) |
+| Persistent storage / Volume disk | **leave empty** — not allowed on CPU pods; use a network volume (below) |
 | Expose HTTP Ports | optional: `8642` (gateway API, if `API_SERVER_ENABLED=true`), `9119` (legacy dashboard, if `HERMES_DASHBOARD=1`), `9120` (webapp, if `webapp.enabled: true`) |
 | Docker Command | *leave empty* — uses the image default `CMD ["gateway", "run"]` |
+
+### Persistent storage on CPU pods: use a Network Volume
+
+On RunPod, the template's "Persistent storage" / volume disk is **disallowed
+on CPU pods**, and network volumes are **not** part of a template: they are
+standalone resources created first, then attached when deploying the Pod. Saving
+a template with a storage/network-volume reference that does not exist fails
+with `Failed to save template: Network volume not found`.
+
+1. **Create the network volume** — Console → **Storage → Network Volumes** →
+   **New Network Volume**:
+   - Data center: pick one where CPU pods are available (network volumes are
+     Secure Cloud only, and the Pod must be in the same data center).
+   - Name: e.g. `hermes-data`
+   - Size: e.g. `20 GB`+ (grows with sessions/skills/tools; can be increased
+     later, never decreased)
+   - Tier: Standard
+2. **Save the template** with the fields above (no persistent storage).
+3. **Deploy the Pod** — **Pods → Deploy** → **CPU** (Secure Cloud) in the
+   network volume's data center → select the `hermes-agent` template → select
+   the `hermes-data` **Network Volume** → deploy. It mounts at `/workspace`
+   automatically; the entrypoint creates and uses `/workspace/hermes`.
+4. When you terminate the Pod, the network volume (install + config + data)
+   stays. Deploy a new Pod with the same template + network volume: the
+   installer is skipped and `hermes gateway run` starts with the existing
+   config.
 
 Recommended resources: **2 vCPU / 8 GB RAM** is comfortable (Chromium needs
 ~2 GB when active). **2 vCPU / 4 GB** works without heavy browser use.
@@ -180,9 +245,12 @@ Environment variables (optional):
 
 ### First start on RunPod
 
-1. Deploy the pod with the persistent volume mounted at `/workspace`.
+1. Deploy the pod with the network volume attached at `/workspace` (see
+   [Persistent storage on CPU pods](#persistent-storage-on-cpu-pods-use-a-network-volume)).
 2. Watch the pod log: the official installer runs (several minutes on first
-   start; network required). Later starts skip it.
+   start; network required), with line-by-line git progress (`Receiving
+   objects: …%`) and a 30 s heartbeat. Later starts skip it. The same output is
+   in `/workspace/hermes/logs/install.log`.
 3. Open **Connect → Start Web Terminal** (you are already inside the
    container):
    ```bash
